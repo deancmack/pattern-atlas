@@ -1,9 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-const MODEL = 'claude-sonnet-4-20250514'
+import { generateText } from '@/lib/openai'
 
 const DISCOVERY_SYSTEM = `You are a teacher of strategic pattern recognition. You have been given a pattern \
 from a practitioner's library. Generate a rich discovery lesson for this pattern.
@@ -74,8 +72,7 @@ Canonical example: ${pattern.canonical_example || ''}
 Example domains: ${pattern.example_domains?.join(', ') || ''}
 `.trim()
 
-  const response = await anthropic.messages.create({
-    model: MODEL,
+  const response = await generateText({
     max_tokens: 2048,
     system: DISCOVERY_SYSTEM,
     messages: [{
@@ -84,7 +81,7 @@ Example domains: ${pattern.example_domains?.join(', ') || ''}
     }]
   })
 
-  const lesson = (response.content[0] as any).text.trim()
+  const lesson = response.trim()
 
   res.json({ pattern, lesson })
 }

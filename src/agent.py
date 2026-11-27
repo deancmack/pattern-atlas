@@ -13,7 +13,7 @@ Environment variables (required)
 ----------------------------------
     SUPABASE_URL          https://<project-ref>.supabase.co
     SUPABASE_SERVICE_KEY  <service-role key>
-    ANTHROPIC_API_KEY     <anthropic api key>
+    OPENAI_API_KEY     <openai api key>
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ SCRIPT_DIR   = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 ENV_FILE     = PROJECT_ROOT / ".env"
 
-MODEL = "claude-sonnet-4-20250514"
+MODEL = "gpt-5.4-mini-2026-03-17"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Prompts
@@ -92,8 +92,8 @@ def get_patterns_by_ids(all_patterns: list[dict], ids: list[str]) -> list[dict]:
 def compact_for_selection(patterns: list[dict]) -> str:
     """Compact representation for selection — id, name, core_claim only.
     Situation signature and hot signals are for the human practitioner, not for
-    Claude's pattern selection. Keeping this minimal cuts token usage and improves
-    cross-domain matching by keeping Claude at the level of structural logic."""
+    the model's pattern selection. Keeping this minimal cuts token usage and improves
+    cross-domain matching by keeping the model at the level of structural logic."""
     lines = []
     for p in patterns:
         lines.append(f"ID: {p['id']}")
@@ -175,13 +175,13 @@ def main() -> None:
 
     supabase_url  = os.environ.get("SUPABASE_URL")
     supabase_key  = os.environ.get("SUPABASE_SERVICE_KEY")
-    anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
+    openai_key = os.environ.get("OPENAI_API_KEY")
 
     if not supabase_url or not supabase_key:
         print("✗  SUPABASE_URL and SUPABASE_SERVICE_KEY required in .env", file=sys.stderr)
         sys.exit(1)
-    if not anthropic_key:
-        print("✗  ANTHROPIC_API_KEY required in .env", file=sys.stderr)
+    if not openai_key:
+        print("✗  OPENAI_API_KEY required in .env", file=sys.stderr)
         sys.exit(1)
 
     try:
@@ -192,11 +192,11 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        import anthropic
+        import openai
         import json
-        client = anthropic.Anthropic(api_key=anthropic_key)
+        client = openai.OpenAI(api_key=openai_key, max_retries=0)
     except ImportError:
-        print("✗  Run: pip install anthropic", file=sys.stderr)
+        print("✗  Run: pip install openai", file=sys.stderr)
         sys.exit(1)
 
     print_banner()
@@ -238,13 +238,14 @@ Situation:
 Return a JSON array of the pattern IDs that are genuinely operating in this situation.
 """
         try:
-            sel_response = client.messages.create(
+            sel_response = client.chat.completions.create(
                 model=MODEL,
-                max_tokens=256,
-                system=SELECTION_SYSTEM,
-                messages=[{"role": "user", "content": selection_prompt}],
+                max_completion_tokens=256,
+                reasoning_effort="none",
+                store=False,
+                messages=[{"role": "system", "content": SELECTION_SYSTEM}, {"role": "user", "content": selection_prompt}],
             )
-            raw = sel_response.content[0].text.strip()
+            raw = sel_response.choices[0].message.content.strip()
             # Strip markdown code fences if present
             if raw.startswith("```"):
                 raw = raw.split("```")[1]
@@ -278,13 +279,14 @@ In one sentence, say specifically why this pattern matches this situation. \
 Reference concrete details from the situation description. No hedging, no padding.
 """
             try:
-                reason_response = client.messages.create(
+                reason_response = client.chat.completions.create(
                     model=MODEL,
-                    max_tokens=128,
-                    system="You are precise and direct. One sentence only.",
-                    messages=[{"role": "user", "content": match_prompt}],
+                    max_completion_tokens=128,
+                    reasoning_effort="none",
+                    store=False,
+                    messages=[{"role": "system", "content": "You are precise and direct. One sentence only."}, {"role": "user", "content": match_prompt}],
                 )
-                reason = reason_response.content[0].text.strip()
+                reason = reason_response.choices[0].message.content.strip()
             except Exception:
                 reason = "Matches this situation."
 
@@ -304,13 +306,14 @@ Matched patterns: {pattern_names}
 How do these patterns interact with each other in this specific situation?
 """
             try:
-                int_response = client.messages.create(
+                int_response = client.chat.completions.create(
                     model=MODEL,
-                    max_tokens=512,
-                    system=INTERACTION_SYSTEM,
-                    messages=[{"role": "user", "content": interaction_prompt}],
+                    max_completion_tokens=512,
+                    reasoning_effort="none",
+                    store=False,
+                    messages=[{"role": "system", "content": INTERACTION_SYSTEM}, {"role": "user", "content": interaction_prompt}],
                 )
-                synthesis = int_response.content[0].text.strip()
+                synthesis = int_response.choices[0].message.content.strip()
                 print("─" * 64)
                 print("HOW THESE PATTERNS INTERACT\n")
                 print(textwrap.fill(synthesis, width=68, initial_indent="  ",

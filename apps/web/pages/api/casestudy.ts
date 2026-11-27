@@ -1,9 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-const MODEL = 'claude-sonnet-4-20250514'
+import { generateText } from '@/lib/openai'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -19,8 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   ).join('\n\n')
 
   // Step 1: Generate a real historical case in this domain
-  const caseResponse = await anthropic.messages.create({
-    model: MODEL,
+  const caseResponse = await generateText({
     max_tokens: 1024,
     system: `You are building a teaching case study for a practitioner learning strategic pattern recognition.
 
@@ -36,7 +33,7 @@ Return JSON: { "title": "...", "situation": "..." }`,
 
   let title = '', situation = ''
   try {
-    let raw = (caseResponse.content[0] as any).text.trim()
+    let raw = caseResponse.trim()
     if (raw.startsWith('```')) raw = raw.split('```')[1].replace(/^json/, '')
     const parsed = JSON.parse(raw)
     title = parsed.title
@@ -46,8 +43,7 @@ Return JSON: { "title": "...", "situation": "..." }`,
   }
 
   // Step 2: Select matching patterns
-  const matchResponse = await anthropic.messages.create({
-    model: MODEL,
+  const matchResponse = await generateText({
     max_tokens: 256,
     system: 'Return ONLY a JSON array of pattern IDs that are operating in this situation. 3–5 patterns. No prose.',
     messages: [{
@@ -58,7 +54,7 @@ Return JSON: { "title": "...", "situation": "..." }`,
 
   let matchedIds: string[] = []
   try {
-    let raw = (matchResponse.content[0] as any).text.trim()
+    let raw = matchResponse.trim()
     if (raw.startsWith('```')) raw = raw.split('```')[1].replace(/^json/, '')
     matchedIds = JSON.parse(raw)
   } catch { matchedIds = [] }
@@ -68,8 +64,7 @@ Return JSON: { "title": "...", "situation": "..." }`,
     .filter(Boolean) as Pattern[]
 
   // Step 3: Generate application questions
-  const questionsResponse = await anthropic.messages.create({
-    model: MODEL,
+  const questionsResponse = await generateText({
     max_tokens: 512,
     system: 'Generate 4–5 sharp application questions that ask the practitioner to apply the identified patterns to the specific details of this case. Questions only — no preamble. Return as JSON array of strings.',
     messages: [{
@@ -80,14 +75,13 @@ Return JSON: { "title": "...", "situation": "..." }`,
 
   let questions: string[] = []
   try {
-    let raw = (questionsResponse.content[0] as any).text.trim()
+    let raw = questionsResponse.trim()
     if (raw.startsWith('```')) raw = raw.split('```')[1].replace(/^json/, '')
     questions = JSON.parse(raw)
   } catch { questions = [] }
 
   // Step 4: Synthesis
-  const synthResponse = await anthropic.messages.create({
-    model: MODEL,
+  const synthResponse = await generateText({
     max_tokens: 400,
     system: 'Write 3–4 sentences explaining what this case reveals about the patterns operating in it. What does seeing these patterns simultaneously make visible that seeing any one alone would not?',
     messages: [{
@@ -95,7 +89,7 @@ Return JSON: { "title": "...", "situation": "..." }`,
       content: `Case: ${situation}\nPatterns: ${matchedPatterns.map(p => p.name).join(', ')}`
     }]
   })
-  const synthesis = (synthResponse.content[0] as any).text.trim()
+  const synthesis = synthResponse.trim()
 
   res.json({ title, situation, patterns: matchedPatterns, questions, synthesis })
 }

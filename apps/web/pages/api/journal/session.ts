@@ -1,9 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import Anthropic from '@anthropic-ai/sdk'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-const MODEL = 'claude-sonnet-4-20250514'
+import { generateText } from '@/lib/openai'
 
 const FRAMING_SYSTEM = `You are a reflective practice facilitator for a strategic practitioner. \
 They have described a real situation they were in. Your job is to open the reflection session.
@@ -35,11 +33,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!situation?.trim()) return res.status(400).json({ error: 'situation required' })
 
     // Generate AI framing
-    const framingResponse = await anthropic.messages.create({
-      model: MODEL, max_tokens: 256, system: FRAMING_SYSTEM,
+    const framingResponse = await generateText({
+      max_tokens: 256, system: FRAMING_SYSTEM,
       messages: [{ role: 'user', content: situation }]
     })
-    const aiFraming = (framingResponse.content[0] as any).text.trim()
+    const aiFraming = framingResponse.trim()
 
     // Fetch all patterns and match
     const { data: patterns } = await supabaseAdmin.from('patterns').select('*')
@@ -49,14 +47,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       `ID: ${p.id}\nName: ${p.name}\nSituation signature: ${p.situation_signature || ''}\nHot signals: ${p.hot_signals || ''}`
     ).join('\n\n')
 
-    const matchResponse = await anthropic.messages.create({
-      model: MODEL, max_tokens: 256, system: PATTERN_MATCH_SYSTEM,
+    const matchResponse = await generateText({
+      max_tokens: 256, system: PATTERN_MATCH_SYSTEM,
       messages: [{ role: 'user', content: `Library:\n\n${compactLibrary}\n\n───\n\nSituation:\n${situation}\n\nReturn JSON array of matching IDs.` }]
     })
 
     let matchedIds: string[] = []
     try {
-      let raw = (matchResponse.content[0] as any).text.trim()
+      let raw = matchResponse.trim()
       if (raw.startsWith('```')) raw = raw.split('```')[1].replace(/^json/, '')
       matchedIds = JSON.parse(raw)
     } catch { matchedIds = [] }
@@ -104,15 +102,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!session || !pattern) return res.status(404).json({ error: 'Not found' })
 
-    const questionResponse = await anthropic.messages.create({
-      model: MODEL, max_tokens: 128, system: QUESTION_SYSTEM,
+    const questionResponse = await generateText({
+      max_tokens: 128, system: QUESTION_SYSTEM,
       messages: [{
         role: 'user',
         content: `Situation: ${session.raw_description}\n\nPattern: ${(pattern as any).name}\nKoan: ${(pattern as any).koan || ''}\nLeverage points: ${(pattern as any).leverage_points || ''}\n\nGenerate one reflective question.`
       }]
     })
 
-    const question = (questionResponse.content[0] as any).text.trim()
+    const question = questionResponse.trim()
 
     // Save question to journal_reflections
     const { data: reflection } = await supabaseAdmin
@@ -134,8 +132,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!reflection) return res.status(404).json({ error: 'Reflection not found' })
 
-    const aiResponseResult = await anthropic.messages.create({
-      model: MODEL, max_tokens: 256,
+    const aiResponseResult = await generateText({
+      max_tokens: 256,
       system: 'You are a reflective practice facilitator. Respond to the practitioner\'s answer with a brief observation (2-3 sentences). Surface what their answer reveals. Do not ask another question.',
       messages: [{
         role: 'user',
@@ -143,7 +141,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }]
     })
 
-    const aiResponse = (aiResponseResult.content[0] as any).text.trim()
+    const aiResponse = aiResponseResult.trim()
 
     await supabaseAdmin
       .from('journal_reflections')
@@ -170,8 +168,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .select('question, answer, ai_response')
       .eq('session_id', sessionId)
 
-    const summaryResponse = await anthropic.messages.create({
-      model: MODEL, max_tokens: 512,
+    const summaryResponse = await generateText({
+      max_tokens: 512,
       system: 'Generate a closing summary for a reflection session. 3–4 sentences. What was the key structural insight? What pattern was most live? What is the practitioner now positioned to see that they may not have seen before?',
       messages: [{
         role: 'user',
@@ -179,7 +177,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }]
     })
 
-    const summary = (summaryResponse.content[0] as any).text.trim()
+    const summary = summaryResponse.trim()
 
     await supabaseAdmin
       .from('journal_sessions')

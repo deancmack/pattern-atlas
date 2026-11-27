@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-const MODEL = 'claude-sonnet-4-20250514'
+import { generateText } from '@/lib/openai'
 
 const SELECTION_SYSTEM = `You are the Pattern Atlas agent. A practitioner describes a real situation. Your job is to identify which patterns from the library are structurally operating in that situation.
 
@@ -35,17 +35,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Check env vars first
     const sbUrl  = process.env.NEXT_PUBLIC_SUPABASE_URL
     const sbKey  = process.env.SUPABASE_SERVICE_KEY
-    const aiKey  = process.env.ANTHROPIC_API_KEY
+    const aiKey  = process.env.OPENAI_API_KEY
 
     if (!sbUrl)  return res.status(500).json({ error: 'Missing NEXT_PUBLIC_SUPABASE_URL' })
     if (!sbKey)  return res.status(500).json({ error: 'Missing SUPABASE_SERVICE_KEY' })
-    if (!aiKey)  return res.status(500).json({ error: 'Missing ANTHROPIC_API_KEY' })
+    if (!aiKey)  return res.status(500).json({ error: 'Missing OPENAI_API_KEY' })
 
     // Lazy-load clients
     const { createClient } = await import('@supabase/supabase-js')
-    const Anthropic = (await import('@anthropic-ai/sdk')).default
     const sb = createClient(sbUrl, sbKey)
-    const ai = new Anthropic({ apiKey: aiKey })
 
     const { situation } = req.body
     if (!situation?.trim()) return res.status(400).json({ error: 'situation required' })
@@ -58,15 +56,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Build compact library for selection — id, name, core_claim only.
     // Situation signature and hot signals are for the human practitioner,
     // not for pattern selection. Keeping this minimal reduces token usage
-    // and improves cross-domain matching by keeping Claude at the level
+    // and improves cross-domain matching by keeping the model at the level
     // of structural logic rather than pre-interpreted signals.
     const compactLibrary = patterns.map((p: any) =>
       `ID: ${p.id}\nName: ${p.name}\nCore claim: ${p.core_claim || ''}`
     ).join('\n\n')
 
     // Step 1: Select matching pattern IDs
-    const selectionResponse = await ai.messages.create({
-      model: MODEL,
+    const selectionResponse = await generateText({
       max_tokens: 256,
       system: SELECTION_SYSTEM,
       messages: [{ role: 'user', content: `Pattern library:\n\n${compactLibrary}\n\n───\n\nSituation:\n${situation}\n\nReturn the JSON array of matching pattern IDs.` }]
@@ -79,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       wildcard: null,
     }
     try {
-      let raw = (selectionResponse.content[0] as any).text.trim()
+      let raw = selectionResponse.trim()
       if (raw.startsWith('```')) raw = raw.split('```')[1].replace(/^json/, '')
       const parsed = JSON.parse(raw)
 
@@ -114,25 +111,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Step 2: Match reasons
     const matchReasons: Record<string, string> = {}
     await Promise.all(matchedPatterns.map(async (p: any) => {
-      const r = await ai.messages.create({
-        model: MODEL,
+      const r = await generateText({
         max_tokens: 128,
         system: 'One sentence only. Be specific. Reference concrete details from the situation.',
         messages: [{ role: 'user', content: `Pattern: ${p.name}\nSituation signature: ${p.situation_signature || ''}\nHot signals: ${p.hot_signals || ''}\n\nSituation: ${situation}\n\nIn one sentence, say specifically why this pattern matches.` }]
       })
-      matchReasons[p.id] = (r.content[0] as any).text.trim()
+      matchReasons[p.id] = r.trim()
     }))
 
     // Step 3: Synthesis
     let synthesis = null
     if (matchedPatterns.length > 1) {
-      const synthResponse = await ai.messages.create({
-        model: MODEL,
+      const synthResponse = await generateText({
         max_tokens: 512,
         system: INTERACTION_SYSTEM,
         messages: [{ role: 'user', content: `Situation: ${situation}\n\nMatched patterns: ${matchedPatterns.map((p: any) => p.name).join(', ')}\n\nHow do these patterns interact in this situation?` }]
       })
-      synthesis = (synthResponse.content[0] as any).text.trim()
+      synthesis = synthResponse.trim()
     }
 
     res.json({

@@ -39,7 +39,7 @@ Session-based. Describe a real meeting, negotiation, or situation you were in. T
 |---|---|
 | Database | Supabase (PostgreSQL) |
 | Backend / scripts | Python 3 |
-| AI | Anthropic Claude API (claude-sonnet-4-20250514) |
+| AI | OpenAI API (gpt-5.4-mini-2026-03-17) |
 | Frontend (planned) | Vercel |
 | Version control | GitHub |
 
@@ -80,7 +80,7 @@ pattern-atlas/
 
 ```bash
 cp .env.example .env
-# Fill in SUPABASE_URL, SUPABASE_SERVICE_KEY, ANTHROPIC_API_KEY
+# Fill in SUPABASE_URL, SUPABASE_SERVICE_KEY, OPENAI_API_KEY
 ```
 
 ### 3. Python environment
