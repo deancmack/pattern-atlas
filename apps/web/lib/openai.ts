@@ -11,7 +11,7 @@ export async function generateText({ system, messages, max_tokens }: TextRequest
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'gpt-5.4-mini-2026-03-17',
+      model: 'gpt-5.4-2026-03-05',
       reasoning_effort: 'none',
       store: false,
       max_completion_tokens: max_tokens,

@@ -29,7 +29,7 @@ SCRIPT_DIR   = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 ENV_FILE     = PROJECT_ROOT / ".env"
 
-MODEL = "gpt-5.4-mini-2026-03-17"
+MODEL = "gpt-5.4-2026-03-05"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Prompts

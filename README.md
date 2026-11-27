@@ -39,9 +39,14 @@ Session-based. Describe a real meeting, negotiation, or situation you were in. T
 |---|---|
 | Database | Supabase (PostgreSQL) |
 | Backend / scripts | Python 3 |
-| AI | OpenAI API (gpt-5.4-mini-2026-03-17) |
+| AI | OpenAI API (gpt-5.4-2026-03-05) |
 | Frontend (planned) | Vercel |
 | Version control | GitHub |
+
+A Discover pull makes one GPT-5.4 request capped at 2,048 output tokens.
+[Standard pricing](https://developers.openai.com/api/docs/models/gpt-5.4) per million tokens is $2.50 for uncached input, $0.25 for cached input, and $15 for output.
+For example, 700 uncached input tokens and 1,000 output tokens would cost $0.01675. With the same input and the full output cap, the cost would be $0.03247.
+For an actual pull, use the token counts in the server's OpenAI usage log and reconcile the result with the project's Usage dashboard.
 
 ---
 
