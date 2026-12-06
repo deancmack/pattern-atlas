@@ -1,12 +1,15 @@
 import { useState } from 'react'
+import { readResult } from '@/lib/readResult'
 import PatternEntry from '@/components/PatternEntry'
 import { Pattern } from '@/lib/supabase'
 
 export default function DiscoverPage() {
+  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<{ pattern: Pattern; lesson: string } | null>(null)
 
   async function discover(patternId?: string) {
+    setError('')
     setLoading(true)
     setResult(null)
     try {
@@ -15,7 +18,9 @@ export default function DiscoverPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ patternId })
       })
-      setResult(await res.json())
+      setResult(await readResult(res))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
       setLoading(false)
     }
@@ -37,6 +42,7 @@ export default function DiscoverPage() {
       <p className="lead" style={{ marginBottom: 32 }}>
         Pull a pattern at random. Read it slowly. Let it work on you.
       </p>
+      {error && <p role="alert">{error}</p>}
 
       <button onClick={() => discover()} disabled={loading}>
         {loading ? 'Loading…' : result ? 'Next Pattern' : 'Pull a Pattern'}

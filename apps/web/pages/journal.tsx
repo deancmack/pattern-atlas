@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { readResult } from '@/lib/readResult'
 import { Pattern } from '@/lib/supabase'
 
 type Phase = 'input' | 'reflecting' | 'complete'
@@ -8,6 +9,7 @@ type MatchedPattern = Pattern & { reflectionId?: string; question?: string; answ
 export default function JournalPage() {
   const [phase, setPhase] = useState<Phase>('input')
   const [situation, setSituation] = useState('')
+  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [aiFraming, setAiFraming] = useState('')
@@ -18,6 +20,7 @@ export default function JournalPage() {
 
   async function startSession() {
     if (!situation.trim()) return
+    setError('')
     setLoading(true)
     try {
       const res = await fetch('/api/journal/session', {
@@ -25,7 +28,7 @@ export default function JournalPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'start', situation })
       })
-      const data = await res.json()
+      const data = await readResult(res)
       setSessionId(data.sessionId)
       setAiFraming(data.aiFraming)
 
@@ -37,13 +40,15 @@ export default function JournalPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'reflect', sessionId: data.sessionId, patternId: p.id })
         })
-        const qData = await qRes.json()
+        const qData = await readResult(qRes)
         patternsWithQ.push({ ...p, reflectionId: qData.reflectionId, question: qData.question })
       }
 
       setMatchedPatterns(patternsWithQ)
       setCurrentIdx(0)
       setPhase('reflecting')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
       setLoading(false)
     }
@@ -52,14 +57,15 @@ export default function JournalPage() {
   async function submitAnswer() {
     const current = matchedPatterns[currentIdx]
     if (!current.reflectionId || !currentAnswer.trim()) return
+    setError('')
     setLoading(true)
     try {
       const res = await fetch('/api/journal/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'answer', reflectionId: current.reflectionId, answer: currentAnswer })
+        body: JSON.stringify({ action: 'answer', sessionId, reflectionId: current.reflectionId, answer: currentAnswer })
       })
-      const data = await res.json()
+      const data = await readResult(res)
 
       const updated = [...matchedPatterns]
       updated[currentIdx] = { ...current, answer: currentAnswer, aiResponse: data.aiResponse }
@@ -71,6 +77,8 @@ export default function JournalPage() {
       } else {
         await closeSession()
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
       setLoading(false)
     }
@@ -78,14 +86,22 @@ export default function JournalPage() {
 
   async function closeSession() {
     if (!sessionId) return
-    const res = await fetch('/api/journal/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'close', sessionId })
-    })
-    const data = await res.json()
-    setSummary(data.summary)
-    setPhase('complete')
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/journal/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'close', sessionId })
+      })
+      const data = await readResult(res)
+      setSummary(data.summary)
+      setPhase('complete')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
+    } finally {
+      setLoading(false)
+    }
   }
 
   function reset() {
@@ -108,6 +124,7 @@ export default function JournalPage() {
         Describe a real situation you were in. Map what happened against the pattern library.
         Everything is saved.
       </p>
+      {error && <p role="alert">{error}</p>}
 
       {/* INPUT PHASE */}
       {phase === 'input' && (
@@ -147,6 +164,8 @@ export default function JournalPage() {
               {p.aiResponse && <div className="ai-response">{p.aiResponse}</div>}
             </div>
           ))}
+
+          {(!current || current.answer) && <button onClick={closeSession} disabled={loading}>Complete Session</button>}
 
           {/* Current question */}
           {current && !current.answer && (

@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 
-import { generateText } from '@/lib/openai'
+import { generateText, withUsageLimits, WebUsageLimitError } from '@/lib/openai'
 
 const SELECTION_SYSTEM = `You are the Pattern Atlas agent. A practitioner describes a real situation. Your job is to identify which patterns from the library are structurally operating in that situation.
 
@@ -28,7 +28,7 @@ Rules:
 
 const INTERACTION_SYSTEM = `You are the Pattern Atlas agent. You have identified which patterns are operating in a practitioner's situation. Write a short synthesis (3–6 sentences max) of how these specific patterns interact with each other in this specific situation. Be concrete — reference actual details from the situation. Do not summarize the patterns themselves. Focus only on how they relate to each other.`
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
   try {
@@ -102,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const matchedPatterns = matchedIds
       .map((id: string) => patterns.find((p: any) => p.id === id))
-      .filter(Boolean)
+      .filter(Boolean).slice(0, 10)
 
     if (!matchedPatterns.length) {
       return res.json({ matched: [], synthesis: null })
@@ -147,7 +147,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
   } catch (err: any) {
+    if (err instanceof WebUsageLimitError) throw err
     console.error('Agent error:', err)
     res.status(500).json({ error: err?.message || 'Unknown error' })
   }
 }
+
+export const config = { api: { bodyParser: { sizeLimit: '16kb' } } }
+export default withUsageLimits(handler)

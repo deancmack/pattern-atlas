@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-import { generateText } from '@/lib/openai'
+import { generateText, withUsageLimits } from '@/lib/openai'
 
 const DISCOVERY_SYSTEM = `You are a teacher of strategic pattern recognition. You have been given a pattern \
 from a practitioner's library. Generate a rich discovery lesson for this pattern.
@@ -31,7 +31,7 @@ trap even sophisticated practitioners.
 Tone: intellectually serious, concrete, practitioner-facing. Not academic. Not a Wikipedia summary. \
 Write as if explaining to a highly intelligent professional who has never encountered this concept.`
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
   const { patternId } = req.body
@@ -85,3 +85,6 @@ Example domains: ${pattern.example_domains?.join(', ') || ''}
 
   res.json({ pattern, lesson })
 }
+
+export const config = { api: { bodyParser: { sizeLimit: '16kb' } } }
+export default withUsageLimits(handler)

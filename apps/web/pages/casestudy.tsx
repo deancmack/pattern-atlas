@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { readResult } from '@/lib/readResult'
 import PatternEntry from '@/components/PatternEntry'
 import { Pattern } from '@/lib/supabase'
 
@@ -12,12 +13,14 @@ type CaseStudyResult = {
 
 export default function CaseStudyPage() {
   const [domain, setDomain] = useState('')
+  const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<CaseStudyResult | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!domain.trim()) return
+    setError('')
     setLoading(true)
     setResult(null)
     try {
@@ -26,7 +29,9 @@ export default function CaseStudyPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ domain })
       })
-      setResult(await res.json())
+      setResult(await readResult(res))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed')
     } finally {
       setLoading(false)
     }
@@ -39,6 +44,7 @@ export default function CaseStudyPage() {
         Name a domain or topic. A real historical situation becomes your terrain.
         Apply patterns from the library to understand what happened.
       </p>
+      {error && <p role="alert">{error}</p>}
 
       <form onSubmit={handleSubmit}>
         <input

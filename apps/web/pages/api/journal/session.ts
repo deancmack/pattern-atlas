@@ -1,7 +1,8 @@
+import { createHash, randomBytes } from 'node:crypto'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-import { generateText } from '@/lib/openai'
+import { generateText, withUsageLimits } from '@/lib/openai'
 
 const FRAMING_SYSTEM = `You are a reflective practice facilitator for a strategic practitioner. \
 They have described a real situation they were in. Your job is to open the reflection session.
@@ -23,14 +24,15 @@ You have identified which patterns were operating. Generate one incisive reflect
 in this specific situation. The question should help them see something they may have missed. \
 One question only. No preamble.`
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
-  const { action, situation, sessionId, patternId, answer } = req.body
+  res.setHeader('Cache-Control', 'private, no-store')
+  const { action, situation, sessionId: token, patternId, answer } = req.body || {}
 
   // ── START: Create new session, frame it, match patterns ──────────────────
   if (action === 'start') {
-    if (!situation?.trim()) return res.status(400).json({ error: 'situation required' })
+    if (typeof situation !== 'string' || !situation.trim()) return res.status(400).json({ error: 'situation required' })
 
     // Generate AI framing
     const framingResponse = await generateText({
@@ -59,43 +61,53 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       matchedIds = JSON.parse(raw)
     } catch { matchedIds = [] }
 
-    const matchedPatterns = matchedIds
+    const matchedPatterns = (Array.isArray(matchedIds) ? Array.from(new Set(matchedIds)).slice(0, 6) : [])
       .map(id => patterns.find((p: Pattern) => p.id === id))
       .filter(Boolean) as Pattern[]
 
     // Save session to Supabase
+    const accessToken = randomBytes(32).toString('hex')
+    const tokenHash = createHash('sha256').update(accessToken).digest('hex')
     const { data: session, error: sessionError } = await supabaseAdmin
       .from('journal_sessions')
-      .insert({ raw_description: situation, ai_framing: aiFraming })
-      .select()
+      .insert({ raw_description: situation, ai_framing: aiFraming, web_token_hash: tokenHash })
+      .select('id')
       .single()
 
     if (sessionError || !session) return res.status(500).json({ error: 'Failed to create session' })
 
     // Save matched patterns
     if (matchedPatterns.length > 0) {
-      await supabaseAdmin.from('journal_session_patterns').insert(
+      const { error } = await supabaseAdmin.from('journal_session_patterns').insert(
         matchedPatterns.map((p, i) => ({
           session_id: session.id,
           pattern_id: p.id,
           display_order: i
         }))
       )
+      if (error) return res.status(500).json({ error: 'Failed to save matched patterns' })
     }
 
     return res.json({
-      sessionId: session.id,
+      sessionId: accessToken,
       aiFraming,
       matchedPatterns
     })
   }
 
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
+    return res.status(404).json({ error: 'Session not found' })
+  }
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+  const { data: session, error: lookupError } = await supabaseAdmin
+    .from('journal_sessions').select('id, raw_description').eq('web_token_hash', tokenHash).maybeSingle()
+  if (lookupError) return res.status(500).json({ error: 'Session lookup failed' })
+  if (!session) return res.status(404).json({ error: 'Session not found' })
+  const sessionId = session.id
+
   // ── REFLECT: Get reflective question for a pattern ────────────────────────
   if (action === 'reflect') {
     if (!sessionId || !patternId) return res.status(400).json({ error: 'sessionId and patternId required' })
-
-    const { data: session } = await supabaseAdmin
-      .from('journal_sessions').select('raw_description').eq('id', sessionId).single()
 
     const { data: pattern } = await supabaseAdmin
       .from('patterns').select('name, situation_signature, hot_signals, leverage_points, koan').eq('id', patternId).single()
@@ -113,13 +125,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const question = questionResponse.trim()
 
     // Save question to journal_reflections
-    const { data: reflection } = await supabaseAdmin
+    const { data: reflection, error } = await supabaseAdmin
       .from('journal_reflections')
       .insert({ session_id: sessionId, pattern_id: patternId, question })
       .select()
       .single()
 
-    return res.json({ reflectionId: (reflection as any)?.id, question })
+    if (error || !reflection) return res.status(500).json({ error: 'Failed to save question' })
+    return res.json({ reflectionId: reflection.id, question })
   }
 
   // ── ANSWER: Save user's answer + generate AI response ────────────────────
@@ -128,7 +141,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!reflectionId || !answer) return res.status(400).json({ error: 'reflectionId and answer required' })
 
     const { data: reflection } = await supabaseAdmin
-      .from('journal_reflections').select('*').eq('id', reflectionId).single()
+      .from('journal_reflections').select('id, question').eq('session_id', sessionId).eq('id', reflectionId).maybeSingle()
 
     if (!reflection) return res.status(404).json({ error: 'Reflection not found' })
 
@@ -143,26 +156,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const aiResponse = aiResponseResult.trim()
 
-    await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from('journal_reflections')
       .update({ answer, ai_response: aiResponse })
-      .eq('id', reflectionId)
+      .eq('id', reflectionId).eq('session_id', sessionId)
 
+    if (error) return res.status(500).json({ error: 'Failed to save answer' })
     return res.json({ aiResponse })
   }
 
   // ── CLOSE: Finalize session with summary ──────────────────────────────────
   if (action === 'close') {
-    if (!sessionId) return res.status(400).json({ error: 'sessionId required' })
-
-    const { data: session } = await supabaseAdmin
-      .from('journal_sessions').select('*').eq('id', sessionId).single()
-
-    const { data: sessionPatterns } = await supabaseAdmin
-      .from('journal_session_patterns')
-      .select('pattern_id, visibility')
-      .eq('session_id', sessionId)
-
     const { data: reflections } = await supabaseAdmin
       .from('journal_reflections')
       .select('question, answer, ai_response')
@@ -179,13 +183,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const summary = summaryResponse.trim()
 
-    await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from('journal_sessions')
       .update({ ai_summary: summary, is_complete: true, closed_at: new Date().toISOString() })
       .eq('id', sessionId)
 
+    if (error) return res.status(500).json({ error: 'Failed to close session' })
     return res.json({ summary })
   }
 
   res.status(400).json({ error: 'Unknown action' })
 }
+
+export const config = { api: { bodyParser: { sizeLimit: '16kb' } } }
+export default withUsageLimits(handler)

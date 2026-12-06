@@ -1,9 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin, Pattern } from '@/lib/supabase'
 
-import { generateText } from '@/lib/openai'
+import { generateText, withUsageLimits } from '@/lib/openai'
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
   const { domain } = req.body
@@ -93,3 +93,6 @@ Return JSON: { "title": "...", "situation": "..." }`,
 
   res.json({ title, situation, patterns: matchedPatterns, questions, synthesis })
 }
+
+export const config = { api: { bodyParser: { sizeLimit: '16kb' } } }
+export default withUsageLimits(handler)
