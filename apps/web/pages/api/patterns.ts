@@ -12,9 +12,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from('patterns')
       .select('id, name, subtitle, register, registers, source_thinkers, complexity_class, difficulty, field_tested, koan')
       .order('name')
-    if (error) return res.status(500).json({ error: error.message })
+    if (error) return res.status(503).json({ error: 'Pattern library temporarily unavailable. Please retry.' })
     res.json({ patterns: data })
-  } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Unknown error' })
+  } catch {
+    res.status(503).json({ error: 'Pattern library temporarily unavailable. Please retry.' })
   }
 }

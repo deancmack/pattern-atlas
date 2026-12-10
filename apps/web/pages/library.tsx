@@ -22,6 +22,8 @@ const REGISTERS = ['becoming','rupture','relation','observation','stabilization'
 export default function LibraryPage() {
   const [patterns, setPatterns] = useState<PatternRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
   const [filterRegister, setFilterRegister] = useState('')
   const [filterDifficulty, setFilterDifficulty] = useState('')
@@ -30,10 +32,25 @@ export default function LibraryPage() {
   const [expanded, setExpanded] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch('/api/patterns')
-      .then(r => r.json())
-      .then(d => { setPatterns(d.patterns || []); setLoading(false) })
-  }, [])
+    const controller = new AbortController()
+    setLoading(true)
+    setFailed(false)
+    async function load() {
+      try {
+        const response = await fetch('/api/patterns', { signal: controller.signal })
+        if (!response.ok) throw new Error('Library unavailable')
+        const data = await response.json()
+        if (!Array.isArray(data.patterns)) throw new Error('Invalid library response')
+        if (!controller.signal.aborted) setPatterns(data.patterns)
+      } catch {
+        if (!controller.signal.aborted) setFailed(true)
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [attempt])
 
   const filtered = useMemo(() => {
     let rows = [...patterns]
@@ -87,7 +104,7 @@ export default function LibraryPage() {
     <div className="container-wide">
       <h1>Pattern Library</h1>
       <p className="lead" style={{ marginBottom: 24 }}>
-        {patterns.length} patterns. Browse, search, and sort the full atlas.
+        {!loading && !failed && `${patterns.length} patterns. `}Browse, search, and sort the full atlas.
       </p>
 
       {/* Controls */}
@@ -122,12 +139,14 @@ export default function LibraryPage() {
         )}
       </div>
 
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
+      {!loading && !failed && <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
         {filtered.length} of {patterns.length} patterns
-      </div>
+      </div>}
 
       {loading ? (
         <div className="loading"><div className="spinner" />Loading pattern library…</div>
+      ) : failed ? (
+        <div role="alert">The library could not load. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>

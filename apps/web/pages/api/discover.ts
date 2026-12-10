@@ -39,22 +39,25 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   let pattern: Pattern | null = null
 
   if (patternId) {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('patterns')
       .select('*')
       .eq('id', patternId)
       .single()
+    if (error && error.code !== 'PGRST116') return res.status(503).json({ error: 'Pattern library temporarily unavailable. Please retry.' })
     pattern = data
   } else {
     // Random pattern
-    const { data: all } = await supabaseAdmin.from('patterns').select('id')
+    const { data: all, error: listError } = await supabaseAdmin.from('patterns').select('id')
+    if (listError) return res.status(503).json({ error: 'Pattern library temporarily unavailable. Please retry.' })
     if (!all?.length) return res.status(500).json({ error: 'No patterns found' })
     const randomId = all[Math.floor(Math.random() * all.length)].id
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('patterns')
       .select('*')
       .eq('id', randomId)
       .single()
+    if (error && error.code !== 'PGRST116') return res.status(503).json({ error: 'Pattern library temporarily unavailable. Please retry.' })
     pattern = data
   }
 
